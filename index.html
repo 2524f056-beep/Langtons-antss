@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ラングトンの蟻シミュレーター</title>
+<style>
+  body { font-family: sans-serif; display: flex; flex-direction: column; align-items: center; margin: 0; padding: 0; }
+  h1 { text-align: center; }
+  canvas { border: 1px solid black; touch-action: none; }
+  .controls { margin: 10px; display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+  button { padding: 5px 10px; }
+  label { display: flex; flex-direction: column; align-items: center; }
+  .counters { margin-top: 10px; }
+</style>
+</head>
+<body>
+<h1>ラングトンの蟻シミュレーター</h1>
+<div class="controls">
+  <button id="start">再生</button>
+  <button id="pause">停止</button>
+  <button id="reset">リセット</button>
+  <button id="undo">1歩戻る</button>
+  <button id="addAnt">アリを増やす</button>
+  <label>スピード
+    <input type="range" id="speedSlider" min="1" max="60" value="30">
+  </label>
+  <label>盤面サイズ
+    <input type="range" id="gridSlider" min="10" max="100" value="50">
+  </label>
+  <label>セルサイズ
+    <input type="range" id="cellSlider" min="5" max="50" value="10">
+  </label>
+</div>
+<div class="counters">
+  ステップ: <span id="stepCount">0</span> / 白: <span id="whiteCount">0</span> / 黒: <span id="blackCount">0</span>
+</div>
+<canvas id="canvas" width="500" height="500"></canvas>
+<script>
+const canvas = document.getElementById('canvas');
+const ctx = canvas.getContext('2d');
+let gridSize = parseInt(document.getElementById('gridSlider').value);
+let cellSize = parseInt(document.getElementById('cellSlider').value);
+canvas.width = cellSize * gridSize;
+canvas.height = cellSize * gridSize;
+let grid = [];
+let ants = [];
+let running = false;
+let stepCount = 0;
+let history = [];
+let speed = parseInt(document.getElementById('speedSlider').value);
+let addingAnt = false;
+
+function initGrid(){
+  grid = Array.from({length: gridSize}, () => Array(gridSize).fill(0));
+  ants = [{x: Math.floor(gridSize/2), y: Math.floor(gridSize/2), dir:3}];
+  history = [];
+  stepCount = 0;
+  canvas.width = cellSize * gridSize;
+  canvas.height = cellSize * gridSize;
+  drawGrid();
+  updateCounters();
+}
+
+function drawGrid() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  for(let y=0; y<grid.length; y++){
+    for(let x=0; x<grid[y].length; x++){
+      ctx.fillStyle = grid[y][x] ? 'black' : 'white';
+      ctx.fillRect(x*cellSize, y*cellSize, cellSize, cellSize);
+      ctx.strokeStyle = 'rgba(128,128,128,0.3)';
+      ctx.strokeRect(x*cellSize, y*cellSize, cellSize, cellSize);
+    }
+  }
+  ctx.fillStyle = 'red';
+  ants.forEach(ant => {
+    ctx.save();
+    ctx.translate((ant.x+0.5)*cellSize, (ant.y+0.5)*cellSize);
+    ctx.rotate((Math.PI/2)*ant.dir);
+    ctx.beginPath();
+    ctx.moveTo(-cellSize*0.3, -cellSize*0.3);
+    ctx.lineTo(cellSize*0.3, 0);
+    ctx.lineTo(-cellSize*0.3, cellSize*0.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  });
+}
+
+function updateCounters(){
+  let black=0, white=0;
+  grid.forEach(row=>row.forEach(cell=>cell?black++:white++));
+  document.getElementById('whiteCount').textContent = white;
+  document.getElementById('blackCount').textContent = black;
+  document.getElementById('stepCount').textContent = stepCount;
+}
+
+function step(){
+  let gridCopy = grid.map(row=>row.slice());
+  let antsCopy = ants.map(a => ({...a}));
+  history.push({grid:gridCopy, ants:antsCopy});
+
+  ants.forEach(ant => {
+    if(grid[ant.y][ant.x] === 0) ant.dir = (ant.dir+1)%4;
+    else ant.dir = (ant.dir+3)%4;
+    grid[ant.y][ant.x] = 1 - grid[ant.y][ant.x];
+    if(ant.dir===0) ant.y--;
+    if(ant.dir===1) ant.x++;
+    if(ant.dir===2) ant.y++;
+    if(ant.dir===3) ant.x--;
+
+    if(ant.x<0){ grid.forEach(row=>row.unshift(0)); ant.x=0; }
+    if(ant.y<0){ grid.unshift(Array(grid[0].length).fill(0)); ant.y=0; }
+    if(ant.x>=grid[0].length){ grid.forEach(row=>row.push(0)); }
+    if(ant.y>=grid.length){ grid.push(Array(grid[0].length).fill(0)); }
+  });
+
+  stepCount++;
+  drawGrid();
+  updateCounters();
+}
+
+function run(){
+  if(!running) return;
+  for(let i=0;i<speed;i++) step();
+  requestAnimationFrame(run);
+}
+
+canvas.addEventListener('click', e=>{
+  const rect = canvas.getBoundingClientRect();
+  const x = Math.floor((e.clientX - rect.left)/cellSize);
+  const y = Math.floor((e.clientY - rect.top)/cellSize);
+  if(addingAnt){
+    ants.push({x,y,dir:3});
+    addingAnt = false;
+  } else {
+    grid[y][x] = 1 - grid[y][x];
+  }
+  drawGrid();
+  updateCounters();
+});
+
+document.getElementById('start').onclick = ()=>{ running = true; run(); };
+document.getElementById('pause').onclick = ()=>{ running = false; };
+document.getElementById('reset').onclick = initGrid;
+document.getElementById('undo').onclick = ()=>{
+  if(history.length>0){
+    let last = history.pop();
+    grid = last.grid.map(row=>row.slice());
+    ants = last.ants.map(a=>({...a}));
+    drawGrid();
+    updateCounters();
+  }
+};
+document.getElementById('speedSlider').oninput = e=>{ speed = parseInt(e.target.value); };
+document.getElementById('gridSlider').oninput = e=>{ gridSize = parseInt(e.target.value); initGrid(); };
+document.getElementById('cellSlider').oninput = e=>{ cellSize = parseInt(e.target.value); initGrid(); };
+document.getElementById('addAnt').onclick = ()=>{ addingAnt = true; };
+
+initGrid();
+</script>
+</body>
+</html>
